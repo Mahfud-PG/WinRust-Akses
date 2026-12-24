@@ -15,7 +15,7 @@ use manifest::{marker_outdated, sha256_hex, ver};
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
 const KEY: &str = include_str!("../../update-key.pub");
-pub(crate) const BASE: &str = "https://github.com/HuhDept/WinRust/releases";
+pub(crate) const BASE: &str = "https://github.com/Mahfud-PG/WinRust-Akses/releases";
 const TASK: &str = "WinRust-update";
 
 /// Process-wide lock so overlapping manual and scheduled runs never race on staging files.

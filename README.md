@@ -4,8 +4,13 @@
 
 <p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
 
+> [!NOTE]
+> **Fork tidak resmi — WinRust Akses.** Repo ini adalah fork dari [HuhDept/WinRust](https://github.com/HuhDept/WinRust) (v0.8.8, lisensi MIT/Apache-2.0 di file `LICENSE-MIT` dan `LICENSE-APACHE`). Perubahan di fork ini: aksesibilitas penuh untuk pembaca layar NVDA (bilah/taskbar, Start, kartu pencarian, pengelola tugas, file explorer, installer), perbaikan Win+M / Win+D / Win+B, Backspace = Back di rust-explorer, folder pinned di This PC, dan installer yang bisa memasang rust-explorer tanpa topbar. Fork ini memakai kunci tanda tangan update sendiri (`update-key.pub`) dan auto-update diarahkan ke [releases repo ini](https://github.com/Mahfud-PG/WinRust-Akses/releases). Maintainer asli (Lemxy / HuhDept) tidak terlibat dan tidak bertanggung jawab atas perubahan ini. \
+> *Unofficial fork of HuhDept/WinRust with NVDA screen-reader accessibility and shell fixes; own update signing key; auto-updates point to this repository's releases.*
+
+
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Mahfud-PG/WinRust-Akses/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
@@ -19,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Download WinRust.exe</b></a> ·
+  <a href="https://github.com/Mahfud-PG/WinRust-Akses/releases/latest"><b>Download WinRust.exe</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#what-gets-installed">What's inside</a> ·
   <a href="#benchmark">Benchmarks</a> ·
@@ -91,7 +96,7 @@
 
 ## Install
 
-1. Download `WinRust.exe` from the [latest release](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
+1. Download `WinRust.exe` from the [latest release](https://github.com/Mahfud-PG/WinRust-Akses/releases/latest) (Windows 10/11, x64).
 2. Run it as administrator.
 3. Pick **Recommended** and press **Install**: disk analysis, the photo viewer and Settings; nothing in Windows is replaced or removed. Or pick **Choose yourself** for the rest. Its list has four sections: **Shell** (the taskbar and the Explorer replacement), **Replacements for Windows programs** (search, Task Manager, Notepad, Calculator and co.), **Apps that change nothing in Windows** and **Windows clean-up**. It starts as your system is: tick what you want, untick an installed component to remove it. Components are installed in the right order; one that fails or is skipped does not stop the others, and the last page lists each component with its result.
 

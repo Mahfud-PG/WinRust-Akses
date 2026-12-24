@@ -9,7 +9,7 @@ Set-Location (Split-Path $PSScriptRoot)
 
 function Fail($m) { git reset -q 2>&1 | Out-Null; Write-Host "publish: NOT pushed - $m" -ForegroundColor Yellow; exit 1 }
 
-if ((git remote get-url origin) -notmatch 'github\.com[/:]HuhDept/WinRust') { Fail 'origin is not HuhDept/WinRust' }
+if ((git remote get-url origin) -notmatch 'github\.com[/:]Mahfud-PG/WinRust-Akses') { Fail 'origin is not Mahfud-PG/WinRust-Akses' }
 if ((git branch --show-current) -ne 'main') { Fail 'not on main' }
 if (-not (git status --porcelain)) { if (-not $Auto) { Write-Host 'publish: nothing to commit' }; exit 0 }
 
