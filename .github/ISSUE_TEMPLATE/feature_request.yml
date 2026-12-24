@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement or new feature for WinRust
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of WinRust is this for?
+      options:
+        - topbar
+        - rust-explorer
+        - installer
+        - rust-search
+        - rust-settings
+        - rs-shell
+        - rtaskmgr
+        - mods
+        - plugins
+        - i18n
+        - security
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature and the problem it solves.
+    validations:
+      required: true

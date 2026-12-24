@@ -1,0 +1,47 @@
+[package]
+name = "rs"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+winrust-common = { path = "../../common", features = ["apps"] }
+accesskit = "0.25.2" # UIA tree of the hand-drawn search card (src/a11y.rs)
+accesskit_windows = "0.35.3"
+windows = { version = "0.62", features = ["Win32_Foundation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_UI_Accessibility", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+rhai = { version = "1.27.0", default-features = false, features = ["std", "sync", "no_module", "no_custom_syntax"] }
+ed25519-dalek = "2.1.1"
+sha2 = "0.10.8"
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true # panic stays "unwind": the service threads must not take the process down
+
+[lints.clippy]
+# Handles are raw pointers everywhere in this WinAPI code; the rest are layout taste, not bugs.
+not_unsafe_ptr_arg_deref = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+large_enum_variant = "allow"
+needless_range_loop = "allow"
+upper_case_acronyms = "allow"
+ptr_arg = "allow"
+missing_transmute_annotations = "allow"
+field_reassign_with_default = "allow"
+manual_c_str_literals = "allow"
+tabs_in_doc_comments = "allow"
+doc_lazy_continuation = "allow"
+unnecessary_fold = "allow"
+filter_map_bool_then = "allow"
+chunks_exact_to_as_chunks = "allow"
+manual_checked_ops = "allow"
+if_same_then_else = "allow"
+vec_box = "allow"
+unnecessary_sort_by = "allow"

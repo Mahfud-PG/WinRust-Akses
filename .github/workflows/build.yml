@@ -1,0 +1,36 @@
+# Builds and tests pushes to main and pull requests. Only pushes to main retain the installer artifact.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+      - name: Check Traditional Chinese labels and placeholders
+        run: python -X utf8 scripts/check-zh-tw.py
+      - name: Build all (plugins, payload, installer)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Test localized WinTools shortcuts
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test-wintools-links.ps1
+      - name: Clippy and tests
+        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: WinRust
+          path: target/release/plugin-launcher.exe

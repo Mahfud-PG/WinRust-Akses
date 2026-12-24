@@ -1,0 +1,19 @@
+# The exes embedded into plugin-launcher.exe: <name in payload\> = <where the build puts it>.
+# The one list for build.rs (what gets embedded) and scripts\build-plugins.ps1 (what gets copied into payload\).
+rs.exe = plugins/rust-search/target/release/rs.exe
+rs-launcher.exe = plugins/rust-search/target/release/rs-launcher.exe
+Task manager.exe = target/release/rtaskmgr-win32.exe
+rs-du.exe = target/release/rs-du.exe
+topbar.exe = target/release/topbar.exe
+reshell.exe = target/release/reshell.exe
+oxid-settings.exe = target/release/oxid-settings.exe
+rust-explorer.exe = target/release/rust-explorer.exe
+rs-shell.exe = target/release/rs-shell.exe
+wiztree.exe = target/release/wiztree.exe
+photoview.exe = target/release/photoview.exe
+rust-settings.exe = target/release/rust-settings.exe
+rust-shortcuts.exe = target/release/rust-shortcuts.exe
+rs-wallpaper.exe = target/release/rs-wallpaper.exe
+wintools.exe = target/release/wintools.exe
+debloat.exe = target/release/debloat.exe
+purge.exe = target/release/purge.exe

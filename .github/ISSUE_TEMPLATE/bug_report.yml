@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a bug or crash in WinRust
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of WinRust is affected?
+      options:
+        - topbar
+        - rust-explorer
+        - installer
+        - rust-search
+        - rust-settings
+        - rs-shell
+        - rtaskmgr
+        - mods
+        - plugins
+        - i18n
+        - security
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: WinRust version
+      placeholder: e.g. v0.8.7
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 11 24H2 (Build 26100)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug, steps to reproduce, and what you expected instead. Screenshots or install.log snippets help.
+    validations:
+      required: true

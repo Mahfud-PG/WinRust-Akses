@@ -1,0 +1,38 @@
+# Funding platforms for the WinRust project.
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+#
+# The Sponsor button on GitHub reads this file. Fill in the sections you use;
+# leave the rest commented out. Up to 4 custom URLs are supported.
+
+# GitHub Sponsors (usernames or org names)
+github: [Gh0st2222, Lemxy, theguy000, ValkyrieOS]
+
+# Patreon username
+# patreon:
+
+# Open Collective username
+# open_collective:
+
+# Ko-fi username
+# ko_fi:
+
+# Tidelift platform-name/package-name, e.g. npm/babel
+# tidelift:
+
+# Community Bridge project-name, e.g. cloud-foundry
+# community_bridge:
+
+# Liberapay username
+# liberapay:
+
+# IssueHunt username
+# issuehunt:
+
+# Otechie username
+# otechie:
+
+# LFX Crowdfunding project-name, e.g. cloud-foundry
+# lfx_crowdfunding:
+
+# Custom sponsorship URLs (up to 4)
+# custom: ['https://example.com/sponsor']

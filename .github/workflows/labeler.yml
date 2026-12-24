@@ -1,0 +1,53 @@
+# Auto-labels pull requests by changed paths and issues by their form component dropdown.
+name: labeler
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  pr-labeler:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v5
+        with:
+          sync-labels: false
+
+  issue-component-labeler:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const allowed = new Set([
+              'topbar',
+              'rust-explorer',
+              'installer',
+              'rust-search',
+              'rust-settings',
+              'rs-shell',
+              'rtaskmgr',
+              'mods',
+              'plugins',
+              'i18n',
+              'security',
+            ]);
+            const body = context.payload.issue.body || '';
+            const match = body.match(/^### Component\r?\n\r?\n([a-z0-9-]+)/m);
+            if (!match || !allowed.has(match[1])) return;
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: [match[1]],
+            });

@@ -1,0 +1,77 @@
+topbar:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/topbar/**'
+
+rust-explorer:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/rust-explorer/**'
+
+installer:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/**'
+          - 'build.rs'
+          - 'app.manifest'
+          - 'app.rc'
+
+rust-search:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/rust-search/**'
+
+common:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'common/**'
+
+rust-settings:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/rust-settings/**'
+          - 'plugins/oxid-settings/**'
+
+rs-shell:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/rs-shell/**'
+          - 'ReShell/**'
+
+rtaskmgr:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/rtaskmgr-win32/**'
+
+mods:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'mods/**'
+
+plugins:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/debloat/**'
+          - 'plugins/photoview/**'
+          - 'plugins/purge/**'
+          - 'plugins/rs-du/**'
+          - 'plugins/rs-wallpaper/**'
+          - 'plugins/rust-shortcuts/**'
+          - 'plugins/wintools/**'
+          - 'plugins/wiztree/**'
+
+i18n:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'README.*.md'
+          - 'ROADMAP.*.md'
+          - 'scripts/check-zh-tw.py'
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docs/**'
+          - 'README.md'
+          - 'ROADMAP.md'
+          - 'CONTRIBUTING.md'
+          - 'SECURITY.md'

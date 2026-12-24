@@ -1,0 +1,2 @@
+Mist Teal Light	dock	100	bg=F5F7F8;line=C8D1D4;hover=E8EFF0;active=DCEBED;accent=16646A;text=1C2930;dim=42565D;
+Mist Teal Dark	dock	100	bg=1C2D31;line=3B5155;hover=2A4146;active=34555A;accent=80CFCA;text=E6F0F1;dim=A5B9BD;

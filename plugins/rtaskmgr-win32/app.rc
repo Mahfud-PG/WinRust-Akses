@@ -1,0 +1,52 @@
+1 ICON "app.ico"
+1 24 "app.manifest"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x4
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Task Manager (Rust)"
+      VALUE "ProductName", "RTaskMgr"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductVersion", "1.0.0"
+      VALUE "InternalName", "rtaskmgr-win32"
+      VALUE "OriginalFilename", "rtaskmgr-win32.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END
+
+// window icons by style and variant (scripts/make-icons.mjs): id * 100 + variant * 10 + look
+100 ICON "../../assets/icons/rtaskmgr/a0.ico"
+101 ICON "../../assets/icons/rtaskmgr/a1.ico"
+102 ICON "../../assets/icons/rtaskmgr/a2.ico"
+103 ICON "../../assets/icons/rtaskmgr/a3.ico"
+104 ICON "../../assets/icons/rtaskmgr/a4.ico"
+105 ICON "../../assets/icons/rtaskmgr/a5.ico"
+106 ICON "../../assets/icons/rtaskmgr/a6.ico"
+107 ICON "../../assets/icons/rtaskmgr/a7.ico"
+110 ICON "../../assets/icons/rtaskmgr/b0.ico"
+111 ICON "../../assets/icons/rtaskmgr/b1.ico"
+112 ICON "../../assets/icons/rtaskmgr/b2.ico"
+113 ICON "../../assets/icons/rtaskmgr/b3.ico"
+114 ICON "../../assets/icons/rtaskmgr/b4.ico"
+115 ICON "../../assets/icons/rtaskmgr/b5.ico"
+116 ICON "../../assets/icons/rtaskmgr/b6.ico"
+117 ICON "../../assets/icons/rtaskmgr/b7.ico"
+120 ICON "../../assets/icons/rtaskmgr/c0.ico"
+121 ICON "../../assets/icons/rtaskmgr/c1.ico"
+122 ICON "../../assets/icons/rtaskmgr/c2.ico"
+123 ICON "../../assets/icons/rtaskmgr/c3.ico"
+124 ICON "../../assets/icons/rtaskmgr/c4.ico"
+125 ICON "../../assets/icons/rtaskmgr/c5.ico"
+126 ICON "../../assets/icons/rtaskmgr/c6.ico"
+127 ICON "../../assets/icons/rtaskmgr/c7.ico"

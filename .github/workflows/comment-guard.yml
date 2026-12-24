@@ -1,0 +1,32 @@
+name: comment guard
+# Hides comments from outsiders that ask people to run remote or encoded commands, and warns under them.
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  guard:
+    if: ${{ !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.comment.author_association) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          # the comment text is read from the payload, never pasted into the script
+          script: |
+            const bad = /\b(iex|irm|invoke-expression|invoke-restmethod|downloadstring|frombase64string)\b|\s-e(c|nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|\bmshta\s+["']?https?:/i;
+            const c = context.payload.comment;
+            if (!bad.test(c.body)) return;
+            const { node } = await github.graphql(
+              'query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized } } }', { id: c.node_id });
+            if (node.isMinimized) return;
+            await github.graphql(
+              'mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: SPAM }) { clientMutationId } }', { id: c.node_id });
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body: '⚠️ A comment here was hidden automatically: it asks you to run a command that may be malware. **Do not run commands posted in comments.** Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan.',
+            });

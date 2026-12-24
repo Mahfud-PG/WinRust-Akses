@@ -1,0 +1,22 @@
+[package]
+name = "rtaskmgr-win32"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+winrust-picker = { path = "../rust-explorer/picker" }
+accesskit = "0.25.2" # UIA tree for the hand-drawn Task Manager window (src/a11y.rs)
+accesskit_windows = "0.35.3"
+windows = { version = "0.62", features = ["Win32_Foundation"] }
+winrust-common = { path = "../../common" }
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["timer", "clipboard", "cursor", "tray-notification", "high-dpi", "embed-resource"] }
+sysinfo = { version = "0.40.3", default-features = false, features = ["system", "network", "disk"] }
+winapi = { version = "0.3", features = ["debugapi", "winsvc", "processthreadsapi", "winbase", "winnt", "handleapi", "shellapi", "errhandlingapi", "minwindef", "winuser", "wingdi", "winreg", "winerror", "sysinfoapi", "minwinbase", "windef", "commctrl", "commdlg", "winver", "psapi", "libloaderapi", "fileapi", "ioapiset", "ntdef", "setupapi", "guiddef", "securitybaseapi", "synchapi"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_Etw", "Win32_Foundation", "Win32_System_Time", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_System_Performance", "Win32_System_EventLog", "Win32_UI_Controls_Dialogs", "Win32_Security_Authorization"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true
