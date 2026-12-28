@@ -648,11 +648,54 @@ fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut row
     unsafe { InvalidateRect(list, ptr::null(), 0) }; // one full repaint: no row of the folder or tab we left stays on screen
     if let Some(child) = (!desk()).then(|| came_from(&from, &dir)).flatten() {
         select_row(&child);
+        // Going up already selects the folder we came from; let the screen reader hear that row too.
+        if let Some(i) = ST.with_borrow(|st| st.rows.iter().position(|r| r.name.eq_ignore_ascii_case(&child))) {
+            unsafe { notify_row(list, i) };
+        }
+    } else if !desk() && !same && !ui::searching() {
+        // Entering a folder: the list is rebuilt under the keyboard focus and said nothing, so focus the first item
+        // (without selecting it, so Delete/Ctrl+C still act on nothing) and tell the screen reader its name (#open-folder).
+        unsafe { focus_first_row(list) };
     }
     if !desk() {
         maybe_auto_calc_folder_sizes(h, &dir);
         details::refresh(); // a new folder or a new selection: the details pane follows
     }
+}
+
+/// Focuses the first real row of a freshly loaded folder and reports it to the screen reader; the item is not selected,
+/// so a Delete or Ctrl+C right after opening a folder still acts on nothing (as in Explorer).
+unsafe fn focus_first_row(list: HWND) {
+    if unsafe { GetFocus() } != list {
+        return;
+    }
+    let i = ST.with_borrow(|st| {
+        if st.rows.is_empty() {
+            return None;
+        }
+        if st.grouped_icons {
+            st.rows.iter().any(|r| !r.hdr).then_some(0)
+        } else {
+            st.rows.iter().position(|r| !r.hdr)
+        }
+    });
+    let Some(i) = i else { return };
+    let mut clear: LVITEMW = unsafe { std::mem::zeroed() };
+    clear.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+    put(list, LVM_SETITEMSTATE, usize::MAX, &clear as *const _ as isize);
+    let mut f: LVITEMW = unsafe { std::mem::zeroed() };
+    f.stateMask = LVIS_FOCUSED;
+    f.state = LVIS_FOCUSED;
+    put(list, LVM_SETITEMSTATE, i, &f as *const _ as isize);
+    put(list, LVM_ENSUREVISIBLE, i, 0);
+    unsafe { notify_row(list, i) };
+}
+
+/// MSAA focus event for a row: NVDA reads the item's name when the list view owns the keyboard focus.
+unsafe fn notify_row(list: HWND, i: usize) {
+    use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
+    use windows_sys::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_FOCUS;
+    unsafe { NotifyWinEvent(EVENT_OBJECT_FOCUS, list, -4 /* OBJID_CLIENT */, (i + 1) as i32) };
 }
 
 /// The folder directly inside `dir` that leads to `from`; None when `from` is not below `dir`.

@@ -20,6 +20,8 @@ thread_local! {
 const SELECT_WAIT: Duration = Duration::from_millis(1500);
 /// A window whose folder never shows (hung, or no folder window after all) is given back.
 const GIVE_UP: Duration = Duration::from_secs(5);
+/// How long the Explorer window has to go after WM_CLOSE before its process is left alone.
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 /// Starts watching (the desktop process, on its UI thread: the hook calls back through its message loop). Only when
 /// the file manager stands in for Explorer (ReplaceExplorer): next to Explorer its windows are left alone.
@@ -100,9 +102,56 @@ fn give_back(h: isize) {
 fn hand_over(h: isize, dir: PathBuf, file: Option<PathBuf>) {
     let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).raw_arg(open_args(&dir, file.as_deref())).spawn());
     match started {
-        Ok(_) => unsafe { PostMessageW(h as HWND, WM_CLOSE, 0, 0); },
+        Ok(_) => {
+            let mut pid = 0u32;
+            unsafe {
+                GetWindowThreadProcessId(h as HWND, &mut pid);
+                PostMessageW(h as HWND, WM_CLOSE, 0, 0);
+            }
+            end_host(h, pid);
+        }
         Err(_) => give_back(h),
     }
+}
+
+/// The window's process is not the shell but a folder host: Windows starts one explorer.exe per folder command the shell
+/// does not handle (`explorer.exe <path>`, `/e,`, `/select,`, the COM host `/factory,{...} -Embedding`), and it stays as a
+/// windowless process after its window is closed from outside (#1957). Once the window is gone, end it unless it shows
+/// another one.
+fn end_host(h: isize, pid: u32) {
+    if pid == 0 || pid == std::process::id() || !winrust_common::proc::is_folder_host(pid) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + CLOSE_WAIT;
+        loop {
+            if unsafe { IsWindow(h as HWND) } == 0 {
+                if !shows_a_window(pid) {
+                    winrust_common::proc::kill_folder_host(pid);
+                }
+                return;
+            }
+            if Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
+/// Whether the process owns a visible top-level window or another pending Explorer folder window.
+fn shows_a_window(pid: u32) -> bool {
+    unsafe extern "system" fn visit(h: HWND, pid: isize) -> i32 {
+        let mut owner = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(h, &mut owner);
+            if owner == pid as u32 && (IsWindowVisible(h) != 0 || is_explorer_window(h)) {
+                return 0;
+            }
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(visit), pid as isize) == 0 }
 }
 
 /// One timer tick: hands over or gives back what is ready. False = nothing left to follow (the timer can stop).

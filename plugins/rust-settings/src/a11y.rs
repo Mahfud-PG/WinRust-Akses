@@ -34,6 +34,7 @@ const PICK: u32 = 5000;
 thread_local! {
     static ADAPTER: RefCell<Option<Adapter>> = const { RefCell::new(None) };
     static FOCUS: Cell<Option<u32>> = const { Cell::new(None) };
+    static TYPED: RefCell<(String, Option<std::time::Instant>)> = const { RefCell::new((String::new(), None)) };
 }
 
 /// Requests from a screen reader come on its own thread: only post to the window, never read the state here.
@@ -107,6 +108,7 @@ pub(crate) fn window_focus(focused: bool) {
 /// Forgets the row the keyboard was on (the page, the view or the grid changed).
 pub(crate) fn clear() {
     FOCUS.set(None);
+    TYPED.with(|t| *t.borrow_mut() = (String::new(), None));
 }
 
 /// One control or a line of text, as the tree builder sees it.
@@ -644,6 +646,37 @@ pub(crate) unsafe fn activate_row(hwnd: HWND, i: usize) {
     InvalidateRect(hwnd, null(), 0);
 }
 
+/// The character a list key stands for in type-ahead: letters and digits only (space keeps activating a row).
+fn type_char(vk: u16) -> Option<char> {
+    match vk {
+        0x30..=0x39 => char::from_u32(vk as u32),
+        0x41..=0x5A => char::from_u32(vk as u32).map(|c| c.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// Row index (from `rows`: (index, label)) picked by type-ahead text `buf`. A label starting with the text wins over one
+/// that only contains it; with one letter typed over a row that already matches, the next match is taken (pressing `i`
+/// again walks the i-entries).
+fn type_target(rows: &[(usize, String)], cur: Option<usize>, buf: &str) -> Option<usize> {
+    let q = buf.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    let starts: Vec<&(usize, String)> = rows.iter().filter(|(_, l)| l.to_lowercase().starts_with(&q)).collect();
+    if !starts.is_empty() {
+        if q.chars().count() == 1 {
+            if let Some(c) = cur {
+                if let Some(pos) = starts.iter().position(|(i, _)| *i == c) {
+                    return Some(starts[(pos + 1) % starts.len()].0);
+                }
+            }
+        }
+        return Some(starts[0].0);
+    }
+    rows.iter().find(|(_, l)| l.to_lowercase().contains(&q)).map(|(i, _)| *i)
+}
+
 /// Keys the page rows own. False: the key belongs to the existing handling (page switch, pick list, prompt, home grid).
 pub(crate) unsafe fn on_key(hwnd: HWND, vk: u16) -> bool {
     if APP.with_borrow(|a| a.pick.is_some() || a.prompt.is_some() || a.pending > 0 || a.home) {
@@ -655,6 +688,50 @@ pub(crate) unsafe fn on_key(hwnd: HWND, vk: u16) -> bool {
     }
     let cur = FOCUS.get().and_then(|k| k.checked_sub(ROW)).map(|i| i as usize).filter(|i| rows.contains(i));
     let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    // Type-ahead: letters/digits typed with a row focused jump to the first row whose label starts with them (the same
+    // way a list in Explorer finds an entry by its first letters); Esc clears, Backspace shortens, 1.2 s resets.
+    if let Some(c0) = cur {
+        let mods = GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_MENU as i32) < 0;
+        if !mods {
+            let ch = type_char(vk);
+            let handled = TYPED.with(|t| {
+                let mut t = t.borrow_mut();
+                if t.1.is_some_and(|w| w.elapsed() > std::time::Duration::from_millis(1200)) {
+                    t.0.clear();
+                }
+                if let Some(ch) = ch {
+                    t.0.push(ch.to_ascii_lowercase());
+                    t.1 = Some(std::time::Instant::now());
+                    return true;
+                }
+                if !t.0.is_empty() {
+                    if vk == VK_BACK {
+                        t.0.pop();
+                        t.1 = Some(std::time::Instant::now());
+                        return true;
+                    }
+                    if vk == VK_ESCAPE {
+                        t.0.clear();
+                        t.1 = None;
+                        return true;
+                    }
+                }
+                false
+            });
+            if handled {
+                let buf = TYPED.with(|t| t.borrow().0.clone());
+                let labels: Vec<(usize, String)> = APP.with_borrow(|a| {
+                    a.pages.get(a.page).map_or_else(Vec::new, |pg| rows.iter().map(|&i| (i, pg.rows.get(i).map(row_label).unwrap_or_default())).collect())
+                });
+                if let Some(target) = type_target(&labels, Some(c0), &buf) {
+                    focus_row(hwnd, target);
+                    SetFocus(hwnd);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return true;
+            }
+        }
+    }
     match vk {
         VK_TAB => {
             let next = match cur.and_then(|i| rows.iter().position(|r| *r == i)) {
@@ -855,4 +932,29 @@ pub(crate) unsafe fn paint_focus(mem: HDC, cw: i32, ch: i32) {
     shape(mem, RECT { left: l, top: b - th, right: rr, bottom: b }, t.accent, 0);
     shape(mem, RECT { left: l, top: tp, right: l + th, bottom: b }, t.accent, 0);
     shape(mem, RECT { left: rr - th, top: tp, right: rr, bottom: b }, t.accent, 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{type_char, type_target};
+
+    #[test]
+    fn type_ahead_targets_the_first_row_starting_with_the_letters() {
+        let rows = vec![(0, "Intel Driver Support Assistant".to_string()), (1, "Notepad".to_string()), (2, "Itunes".to_string())];
+        assert_eq!(type_target(&rows, None, "in"), Some(0));
+        assert_eq!(type_target(&rows, None, "n"), Some(1));
+        assert_eq!(type_target(&rows, Some(0), "i"), Some(2)); // pressing i again walks the i-rows
+        assert_eq!(type_target(&rows, None, "z"), None);
+        assert_eq!(type_target(&rows, None, ""), None);
+    }
+
+    #[test]
+    fn type_ahead_falls_back_to_a_substring_and_reads_letters_and_digits() {
+        let rows = vec![(3, "Microsoft OneDrive".to_string())];
+        assert_eq!(type_target(&rows, None, "drive"), Some(3));
+        assert_eq!(type_char('I' as u16), Some('i'));
+        assert_eq!(type_char('7' as u16), Some('7'));
+        assert_eq!(type_char(0x20), None); // space
+        assert_eq!(type_char(0x25), None); // Left
+    }
 }

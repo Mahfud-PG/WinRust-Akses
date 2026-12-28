@@ -225,7 +225,8 @@ fn format(name: &str) -> u32 {
 }
 
 /// Posted to the bar when a copy has been read: `read_done` keeps it.
-pub const READ: u32 = WM_APP + 61;
+/// (WM_APP + 64: 60 = fly a11y, 61..63 = bar keyboard focus walk — never reuse those, or a clipboard read steals focus to Start.)
+pub const READ: u32 = WM_APP + 64;
 static READING: AtomicBool = AtomicBool::new(false);
 static AGAIN: AtomicBool = AtomicBool::new(false);
 static READ_OUT: Mutex<Vec<Content>> = Mutex::new(Vec::new());

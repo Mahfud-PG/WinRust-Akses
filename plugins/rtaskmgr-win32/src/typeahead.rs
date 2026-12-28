@@ -36,9 +36,29 @@ pub fn typed(cur: &str, ch: char) -> Option<String> {
     }
 }
 
+/// Index of the first non-header row matching `q`: a name that starts with the search wins over one that only contains it.
+/// None when the search is empty or nothing matches.
+pub fn pick(rows: &[(&str, bool)]) -> impl Fn(&str) -> Option<usize> {
+    move |q: &str| {
+        let q = q.trim().to_lowercase();
+        if q.is_empty() {
+            return None;
+        }
+        let hit = |prefix: bool| {
+            rows.iter().position(|(name, header)| {
+                !*header && {
+                    let n = name.to_lowercase();
+                    if prefix { n.starts_with(&q) } else { n.contains(&q) }
+                }
+            })
+        };
+        hit(true).or_else(|| hit(false))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{key_char, typed};
+    use super::{key_char, pick, typed};
 
     #[test]
     fn letters_append_and_control_keys_edit() {
@@ -56,6 +76,17 @@ mod tests {
     fn multibyte_text_is_edited_by_characters_not_bytes() {
         assert_eq!(typed("фай", '\u{8}'), Some("фа".into()));
         assert_eq!(typed("фа", 'ж'), Some("фаж".into()));
+    }
+
+    #[test]
+    fn pick_prefers_a_name_that_starts_with_the_search() {
+        let rows = [("Current windows", true), ("Codex", false), ("mscodex helper", false), ("Notepad", false)];
+        let pick = pick(&rows);
+        assert_eq!(pick("c"), Some(1)); // starts with c beats a header and a mere substring
+        assert_eq!(pick("ms"), Some(2));
+        assert_eq!(pick("n"), Some(3));
+        assert_eq!(pick("zz"), None);
+        assert_eq!(pick(""), None);
     }
 
     #[test]

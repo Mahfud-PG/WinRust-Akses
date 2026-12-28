@@ -940,6 +940,19 @@ impl App {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.search.set_text(&text);
                     self.on_search_changed();
+                    // Select the first match, as the Windows Task Manager does: the old selection may be gone after the
+                    // filter, and without a new one the keyboard/UIA focus fell on a section heading or nowhere (#563).
+                    let picked = {
+                        let ui = self.ui.borrow();
+                        let names: Vec<(&str, bool)> = ui.rows.iter().map(|r| (r.cells.first().map(String::as_str).unwrap_or(""), r.header)).collect();
+                        typeahead::pick(&names)(&text)
+                    };
+                    {
+                        let mut ui = self.ui.borrow_mut();
+                        ui.sel = picked.map(|i| ui.rows[i].key.clone());
+                        ui.hold = None;
+                    }
+                    self.invalidate();
                     return;
                 }
             }

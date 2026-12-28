@@ -15,6 +15,8 @@ use accesskit_windows::{Adapter, LPARAM as AKLP, WPARAM as AKWP};
 use windows::Win32::Foundation::HWND as WinHwnd;
 
 /// rust-explorer -> bar: wParam 1 = enter/next, -1 = previous (Shift+Tab).
+/// WM_APP + 61..63; id 61 used to collide with `hist::READ` (clipboard reader -> bar), which made every copy jump focus to
+/// Start — keep these ids out of every other bar message (see the test below).
 pub(crate) const WM_KB_FROM_DESKTOP: u32 = WM_APP + 61;
 /// bar -> rust-explorer: focus goes back to the desktop.
 pub(crate) const WM_KB_TO_DESKTOP: u32 = WM_APP + 62;
@@ -302,6 +304,15 @@ fn step(len: usize, idx: usize, forward: bool) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::step;
+
+    #[test]
+    fn bar_message_ids_do_not_collide() {
+        use super::{WM_KB_ACT, WM_KB_FROM_DESKTOP, WM_KB_TO_DESKTOP};
+        // A clipboard read posted to the bar must never be taken for the desktop focus hand-off (focus would go to Start).
+        assert_ne!(crate::hist::READ, WM_KB_FROM_DESKTOP);
+        assert_ne!(crate::hist::READ, WM_KB_TO_DESKTOP);
+        assert_ne!(crate::hist::READ, WM_KB_ACT);
+    }
 
     #[test]
     fn walking_the_bar_wraps_off_the_end_only() {

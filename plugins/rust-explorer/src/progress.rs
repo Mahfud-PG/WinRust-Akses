@@ -9,11 +9,12 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::{
     Foundation::{HWND, LRESULT, RECT},
     Graphics::Gdi::{BeginPaint, DeleteObject, EndPaint, GetSysColorBrush, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkMode, InvalidateRect, DT_LEFT, DT_RIGHT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DT_END_ELLIPSIS, TRANSPARENT},
-    UI::{Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent}, WindowsAndMessaging::{
+    UI::{Input::KeyboardAndMouse::{GetKeyState, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent}, WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
         IsWindow, KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW, SetTimer, ShowWindow, SetWindowTextW,
         SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
-        WM_PAINT, WM_TIMER, WM_LBUTTONDOWN, WM_MOUSEMOVE, WS_CAPTION, WS_EX_APPWINDOW,
+        WM_PAINT, WM_TIMER, WM_LBUTTONDOWN, WM_MOUSEMOVE, WS_CAPTION, WS_EX_APPWINDOW, WM_GETOBJECT, WM_KEYDOWN,
+        WM_SETFOCUS, WM_KILLFOCUS,
         WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, SPI_GETWORKAREA, HWND_TOPMOST, HWND_NOTOPMOST,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     }},
@@ -21,7 +22,7 @@ use windows_sys::Win32::{
 
 const CLASS: &str = "RxProgress";
 const TIMER: usize = 1;
-const LINGER_MS: u64 = 250; // the completed state stays this long before the window closes itself
+const LINGER_MS: u64 = 1500; // the completed state stays this long before the window closes itself (time to hear it)
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const WM_JOB_ENDED: u32 = 0x8000 + 0x51; // posted by a job's worker when it finishes, so the dialog does not wait for its timer
 
@@ -66,6 +67,7 @@ pub(super) unsafe fn show(what: &str) {
     SNAP.replace(Some(Snap { what: what.to_string(), current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None }));
     HOVER.set(0);
     DONE_AT.set(None);
+    a11y::reset();
     let old = WINDOW.load(Ordering::Relaxed) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
         SetWindowTextW(old, w(what).as_ptr());
@@ -73,6 +75,7 @@ pub(super) unsafe fn show(what: &str) {
         bring_to_front(old);
         InvalidateRect(old, ptr::null(), 0);
         SetTimer(old, TIMER, 120, None);
+        a11y::update();
         return;
     }
     let inst = GetModuleHandleW(ptr::null());
@@ -93,8 +96,11 @@ pub(super) unsafe fn show(what: &str) {
     WINDOW.store(hw as isize, Ordering::Relaxed);
     ui::dark_title(hw);
     SetTimer(hw, TIMER, 120, None);
+    a11y::init(hw);
     ShowWindow(hw, SW_SHOW);
     bring_to_front(hw);
+    SetFocus(hw);
+    a11y::update();
 }
 
 /// Called from a job's worker thread when the job is over: wakes the dialog at once instead of letting it notice on its
@@ -195,6 +201,43 @@ fn pause_label(paused: bool) -> &'static str {
     }
 }
 
+/// The heading of the dialog: the operation while it runs, the outcome once it ended.
+fn heading(snap: &Snap) -> String {
+    if snap.done && snap.cancelled {
+        t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消").to_string()
+    } else if snap.done && snap.failed {
+        t!("Не удалось", "Failed", ja: "失敗", pt: "Falhou", zh: "失败", es: "Falló", de: "Fehlgeschlagen", fr: "Échec", tr: "Başarısız", tw: "失敗").to_string()
+    } else if snap.done {
+        t!("Готово", "Completed", ja: "完了", pt: "Concluído", zh: "已完成", es: "Completado", de: "Abgeschlossen", fr: "Terminé", tr: "Tamamlandı", tw: "已完成").to_string()
+    } else {
+        snap.what.clone()
+    }
+}
+
+fn close_label(done: bool) -> &'static str {
+    if done {
+        t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉")
+    } else {
+        t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消")
+    }
+}
+
+/// Pause/Resume (`which` 1) or Cancel/Close (`which` 2): the one path the mouse, the keyboard and UI Automation share.
+unsafe fn press(hw: HWND, which: u8) {
+    let done = SNAP.with_borrow(|s| s.as_ref().is_some_and(|s| s.done));
+    if which == 2 {
+        if done {
+            DestroyWindow(hw);
+        } else {
+            jobs::cancel();
+        }
+    } else if which == 1 && !done {
+        jobs::toggle_pause();
+        InvalidateRect(hw, ptr::null(), 0);
+    }
+    a11y::update();
+}
+
 unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, hot: bool) {
     let p = ui::pal();
     let bg = if primary {
@@ -229,15 +272,7 @@ unsafe fn paint(hw: HWND) {
     let top = ui::sc(10);
     // Heading (operation name) and the big percentage at the right, like Windows 11's file dialog.
     let ofh = SelectObject(dc, f_head);
-    let title = if snap.done && snap.cancelled {
-        t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消").to_string()
-    } else if snap.done && snap.failed {
-        t!("Не удалось", "Failed", ja: "失敗", pt: "Falhou", zh: "失败", es: "Falló", de: "Fehlgeschlagen", fr: "Échec", tr: "Başarısız", tw: "失敗").to_string()
-    } else if snap.done {
-        t!("Готово", "Completed", ja: "完了", pt: "Concluído", zh: "已完成", es: "Completado", de: "Abgeschlossen", fr: "Terminé", tr: "Tamamlandı", tw: "已完成").to_string()
-    } else {
-        snap.what.clone()
-    };
+    let title = heading(&snap);
     SetBkMode(dc, TRANSPARENT as i32);
     ui::text(dc, &title, RECT { left: pad, top, right: rc.right - pad - ui::sc(84), bottom: top + ui::sc(28) }, p.text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     let pct_txt = format!("{}%", snap.pct);
@@ -292,18 +327,14 @@ unsafe fn paint(hw: HWND) {
         ui::text(dc, &cur, RECT { left: pad, top: dy, right: rc.right - pad, bottom: dy + ui::sc(20) }, p.dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
-    // Buttons: Pause/Resume (running) and Cancel/Close.
+    // Buttons: Pause/Resume (running) and Cancel/Close. A button with the keyboard focus lights up like a hovered one.
     let l = lay(rc.right, rc.bottom);
     let hot = HOVER.get();
+    let kb = a11y::key_focus();
     if !snap.done {
-        draw_button(dc, l.pause, pause_label(snap.paused), false, hot == 1);
+        draw_button(dc, l.pause, pause_label(snap.paused), false, hot == 1 || kb == 1);
     }
-    let close_label = if snap.done {
-        t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉")
-    } else {
-        t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消")
-    };
-    draw_button(dc, l.cancel, close_label, true, hot == 2);
+    draw_button(dc, l.cancel, close_label(snap.done), true, hot == 2 || kb == 2);
 
     SelectObject(dc, f_body);
     DeleteObject(f_body as _);
@@ -316,6 +347,7 @@ unsafe fn paint(hw: HWND) {
 unsafe fn refresh(hw: HWND) {
     if tick() {
         InvalidateRect(hw, ptr::null(), 0);
+        a11y::update();
     }
     if SNAP.with_borrow(|s| s.as_ref().is_some_and(|s| s.done)) {
         let since = match DONE_AT.get() {
@@ -368,15 +400,30 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
             let l = lay(rc.right, rc.bottom);
             let done = SNAP.with_borrow(|s| s.as_ref().is_some_and(|s| s.done));
             if inside(&l.cancel) {
-                if done {
-                    DestroyWindow(hw);
-                } else {
-                    jobs::cancel();
-                }
+                press(hw, 2);
             } else if !done && inside(&l.pause) {
-                jobs::toggle_pause();
-                InvalidateRect(hw, ptr::null(), 0);
+                press(hw, 1);
             }
+            0
+        }
+        WM_GETOBJECT => match a11y::get_object(wp, lp) {
+            Some(r) => r,
+            None => DefWindowProcW(hw, msg, wp, lp),
+        },
+        a11y::WM_A11Y => {
+            a11y::on_action(hw, wp);
+            0
+        }
+        WM_KEYDOWN => {
+            a11y::on_key(hw, wp as u16);
+            0
+        }
+        WM_SETFOCUS => {
+            a11y::window_focus(true);
+            0
+        }
+        WM_KILLFOCUS => {
+            a11y::window_focus(false);
             0
         }
         WM_CLOSE => {
@@ -387,6 +434,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
         }
         WM_DESTROY => {
             KillTimer(hw, TIMER);
+            a11y::shutdown();
             WINDOW.store(0, Ordering::Relaxed);
             SNAP.replace(None);
             DONE_AT.set(None);
@@ -396,9 +444,293 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
     }
 }
 
+/// UI Automation for the progress dialog: the screen reader hears the operation, the percentage (and its RangeValue),
+/// the outcome and the two buttons; a polite live region reports the progress in 10% steps. Pause/Resume and Cancel are
+/// reachable with Tab and Space/Enter as well as with the mouse.
+mod a11y {
+    use super::*;
+    use accesskit::{Action, ActionHandler, ActionRequest, ActivationHandler, Live, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+    use accesskit_windows::{Adapter, LPARAM, WPARAM};
+    use windows::Win32::Foundation::HWND as WinHwnd;
+
+    pub(super) const WM_A11Y: u32 = 0x8000 + 55; // WM_APP + 55: requests from the UIA action handler to this window
+
+    const HEAD: u64 = 1;
+    const PCT: u64 = 2;
+    const LIVE: u64 = 3;
+    const PAUSE: u64 = 4;
+    const CANCEL: u64 = 5;
+
+    thread_local! {
+        static ADAPTER: RefCell<Option<Adapter>> = const { RefCell::new(None) };
+        static KB: Cell<u8> = const { Cell::new(0) }; // keyboard focus: 0 body/progress, 1 Pause, 2 Cancel/Close
+        static LIVE_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+        static LIVE_KEY: Cell<(u32, bool, bool, bool, bool)> = const { Cell::new((u32::MAX, false, false, false, false)) };
+    }
+
+    struct Proxy;
+
+    impl ActionHandler for Proxy {
+        fn do_action(&mut self, request: ActionRequest) {
+            if matches!(request.action, Action::Click) {
+                let hw = WINDOW.load(Ordering::Relaxed) as HWND;
+                if !hw.is_null() {
+                    unsafe { PostMessageW(hw, WM_A11Y, request.target_node.0 as usize, 0) };
+                }
+            }
+        }
+    }
+
+    struct Activation;
+
+    impl ActivationHandler for Activation {
+        fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+            Some(unsafe { tree() })
+        }
+    }
+
+    pub(super) unsafe fn init(hw: HWND) {
+        let adapter = Adapter::new(WinHwnd(hw as _), true, Proxy);
+        ADAPTER.with(|a| *a.borrow_mut() = Some(adapter));
+        reset();
+    }
+
+    pub(super) fn reset() {
+        KB.set(0);
+        LIVE_TEXT.with(|t| t.borrow_mut().clear());
+        LIVE_KEY.set((u32::MAX, false, false, false, false));
+    }
+
+    pub(super) fn shutdown() {
+        ADAPTER.with(|a| *a.borrow_mut() = None);
+    }
+
+    pub(super) fn key_focus() -> u8 {
+        KB.get()
+    }
+
+    pub(super) fn get_object(wp: usize, lp: isize) -> Option<isize> {
+        let mut act = Activation;
+        ADAPTER.with(|a| {
+            let mut a = a.try_borrow_mut().ok()?;
+            let adapter = a.as_mut()?;
+            adapter.handle_wm_getobject(WPARAM(wp), LPARAM(lp), &mut act).map(|r| {
+                let v: accesskit_windows::LRESULT = r.into();
+                v.0
+            })
+        })
+    }
+
+    pub(super) fn window_focus(focused: bool) {
+        ADAPTER.with(|a| {
+            if let Ok(mut a) = a.try_borrow_mut() {
+                if let Some(adapter) = a.as_mut() {
+                    if let Some(events) = adapter.update_window_focus_state(focused) {
+                        events.raise();
+                    }
+                }
+            }
+        });
+    }
+
+    /// The live-region sentence: at most one update per 10% step and per state (paused, finished, failed, cancelled).
+    pub(super) fn live_text(s: &Snap, pct: u32) -> String {
+        let head = heading(s);
+        if s.done {
+            return head;
+        }
+        let mut out = format!("{}: {}%", head, pct);
+        if s.total_files > 0 {
+            let count = tf!(
+                "файлов: {} из {}", "{} of {} files", ja: "{} / {} ファイル", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个",
+                es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個",
+                s.files.min(s.total_files), s.total_files
+            );
+            out.push_str(" — ");
+            out.push_str(&count);
+        }
+        if s.paused {
+            out.push_str(" — ");
+            out.push_str(pause_label(true));
+        }
+        out
+    }
+
+    pub(super) fn update() {
+        let snap = SNAP.with_borrow(|s| s.clone());
+        if let Some(s) = snap {
+            if s.done && KB.get() == 1 {
+                KB.set(2); // Pause is gone: the focus moves to Close
+            }
+            let bucket = if s.done { 100 } else { s.pct / 10 * 10 };
+            let key = (bucket, s.paused, s.done, s.failed, s.cancelled);
+            if LIVE_KEY.get() != key || LIVE_TEXT.with(|t| t.borrow().is_empty()) {
+                LIVE_KEY.set(key);
+                let text = live_text(&s, bucket);
+                LIVE_TEXT.with(|t| *t.borrow_mut() = text);
+            }
+        }
+        ADAPTER.with(|a| {
+            if let Ok(mut a) = a.try_borrow_mut() {
+                if let Some(adapter) = a.as_mut() {
+                    if let Some(events) = adapter.update_if_active(|| unsafe { tree() }) {
+                        events.raise();
+                    }
+                }
+            }
+        });
+    }
+
+    fn arect(r: RECT) -> accesskit::Rect {
+        accesskit::Rect { x0: r.left as f64, y0: r.top as f64, x1: r.right as f64, y1: r.bottom as f64 }
+    }
+
+    unsafe fn tree() -> TreeUpdate {
+        let hw = WINDOW.load(Ordering::Relaxed) as HWND;
+        let (cw, ch) = if !hw.is_null() {
+            let mut rc: RECT = zeroed();
+            GetClientRect(hw, &mut rc);
+            (rc.right, rc.bottom)
+        } else {
+            (ui::sc(500), ui::sc(236))
+        };
+        let snap = SNAP.with_borrow(|s| s.clone()).unwrap_or(Snap {
+            what: t!("Выполнение операции", "Working…", ja: "処理中…", pt: "Trabalhando…", zh: "正在执行操作…", es: "Trabajando…", de: "Arbeiten…", fr: "Opération en cours…", tr: "Çalışılıyor…", tw: "正在執行操作…").to_string(),
+            current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None,
+        });
+        let head = heading(&snap);
+        let live = LIVE_TEXT.with(|t| t.borrow().clone());
+        let pad = ui::sc(24);
+        let top = ui::sc(10);
+        let bar_top = top + ui::sc(38);
+        let head_r = RECT { left: pad, top, right: cw - pad, bottom: top + ui::sc(28) };
+        let bar_r = RECT { left: pad, top: bar_top, right: cw - pad, bottom: bar_top + ui::sc(8) };
+        let status_r = RECT { left: pad, top: bar_top + ui::sc(16), right: cw - pad, bottom: bar_top + ui::sc(40) };
+        let l = lay(cw, ch);
+        let prog_name = t!("Выполнение", "Progress", ja: "進行状況", pt: "Progresso", zh: "进度", es: "Progreso", de: "Fortschritt", fr: "Progression", tr: "İlerleme", tw: "進度");
+        let mut nodes: Vec<(NodeId, Node)> = Vec::new();
+        let mut kids: Vec<NodeId> = Vec::new();
+
+        let mut head_node = Node::new(Role::Heading);
+        head_node.set_label(head.as_str());
+        head_node.set_bounds(arect(head_r));
+        nodes.push((NodeId(HEAD), head_node));
+        kids.push(NodeId(HEAD));
+
+        let mut pct_node = Node::new(Role::ProgressIndicator);
+        pct_node.set_label(prog_name);
+        pct_node.set_numeric_value(snap.pct as f64);
+        pct_node.set_min_numeric_value(0.0);
+        pct_node.set_max_numeric_value(100.0);
+        if !live.is_empty() {
+            pct_node.set_description(live.as_str());
+        }
+        pct_node.set_bounds(arect(bar_r));
+        pct_node.add_action(Action::Focus);
+        nodes.push((NodeId(PCT), pct_node));
+        kids.push(NodeId(PCT));
+
+        let mut live_node = Node::new(Role::Label);
+        if !live.is_empty() {
+            live_node.set_label(live.as_str());
+            live_node.set_value(live.as_str());
+        }
+        live_node.set_live(Live::Polite);
+        live_node.set_bounds(arect(status_r));
+        nodes.push((NodeId(LIVE), live_node));
+        kids.push(NodeId(LIVE));
+
+        if !snap.done {
+            let mut b = Node::new(Role::Button);
+            b.set_label(pause_label(snap.paused));
+            b.add_action(Action::Click);
+            b.set_bounds(arect(l.pause));
+            nodes.push((NodeId(PAUSE), b));
+            kids.push(NodeId(PAUSE));
+        }
+        let mut b = Node::new(Role::Button);
+        b.set_label(close_label(snap.done));
+        b.add_action(Action::Click);
+        b.set_bounds(arect(l.cancel));
+        nodes.push((NodeId(CANCEL), b));
+        kids.push(NodeId(CANCEL));
+
+        let focus = match KB.get() {
+            1 if !snap.done => NodeId(PAUSE),
+            2 => NodeId(CANCEL),
+            _ => NodeId(PCT),
+        };
+        let mut root = Node::new(Role::Window);
+        root.set_label(head.as_str());
+        root.set_bounds(arect(RECT { left: 0, top: 0, right: cw, bottom: ch }));
+        root.set_children(kids);
+        nodes.push((NodeId(0), root));
+        let mut info = TreeInfo::new(NodeId(0));
+        info.toolkit_name = Some("WinRust".into());
+        info.toolkit_version = Some(env!("CARGO_PKG_VERSION").into());
+        TreeUpdate { nodes, tree: Some(info), tree_id: TreeId::ROOT, focus }
+    }
+
+    pub(super) unsafe fn on_action(hw: HWND, node: usize) {
+        match node as u64 {
+            PAUSE => press(hw, 1),
+            CANCEL => press(hw, 2),
+            _ => {}
+        }
+    }
+
+    pub(super) unsafe fn on_key(hw: HWND, vk: u16) {
+        let done = SNAP.with_borrow(|s| s.as_ref().is_some_and(|s| s.done));
+        let shift = GetKeyState(0x10) < 0; // VK_SHIFT
+        let mut moved = false;
+        match vk {
+            0x09 => {
+                // Tab / Shift+Tab between the buttons
+                let cur = KB.get();
+                let next = if done {
+                    2
+                } else if shift {
+                    if cur == 2 { 1 } else { 2 }
+                } else if cur == 1 {
+                    2
+                } else {
+                    1
+                };
+                KB.set(next);
+                moved = true;
+            }
+            0x0D | 0x20 => match KB.get() {
+                1 if !done => press(hw, 1),
+                2 => press(hw, 2),
+                _ => {}
+            },
+            0x1B => press(hw, 2),
+            _ => {}
+        }
+        if moved {
+            InvalidateRect(hw, ptr::null(), 0);
+            update();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_region_text_reports_percentage_and_outcome() {
+        let s = Snap {
+            what: "Copying".into(), current: String::new(), files: 3, total_files: 10, bytes: 0, total_bytes: 0, pct: 47,
+            done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None,
+        };
+        let text = super::a11y::live_text(&s, 40);
+        assert!(text.contains("40%") && text.contains("10"), "{text}");
+        assert!(!text.contains("47%"), "{text}"); // the bucket, not every tick
+        let mut done = s.clone();
+        done.done = true;
+        assert_eq!(super::a11y::live_text(&done, 100), super::heading(&done));
+    }
 
     #[test]
     fn remaining_time_formats_in_short_units() {

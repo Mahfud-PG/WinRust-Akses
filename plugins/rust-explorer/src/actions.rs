@@ -374,6 +374,12 @@ pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
+    // A shortcut to a folder is that folder: ShellExecute would open it in Windows' own Explorer (#2455).
+    if !is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+        if let Some(dir) = crate::menus::link_target(&p).filter(|t| t.is_dir()) {
+            return unsafe { activate(h, dir, true) };
+        }
+    }
     // a file inside a zip: a real copy in the temp folder first
     let p = match zip_names(std::slice::from_ref(&p)) {
         Some((arc, names)) if !is_dir => match materialize(&arc, &names) {
