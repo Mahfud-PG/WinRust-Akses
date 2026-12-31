@@ -512,6 +512,21 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
         } else { bg_menu(h, Some(at)); }
         return;
     }
+    // A right click with Ctrl held does not select the row under the pointer (a plain right click does). The menu must
+    // still act on the clicked row, like the desktop's own menu does: select it when it is not part of the selection.
+    if i >= 0 {
+        let normal = ST.with_borrow(|st| st.rows.get(i as usize).is_some_and(|r| !r.hdr));
+        if normal {
+            let list = ST.with_borrow(|st| st.list);
+            if put(list, LVM_GETITEMSTATE, i as usize, LVIS_SELECTED as isize) == 0 {
+                let mut item: LVITEMW = std::mem::zeroed();
+                item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+                put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
+                item.state = LVIS_SELECTED | LVIS_FOCUSED;
+                put(list, LVM_SETITEMSTATE, i as usize, &item as *const _ as isize);
+            }
+        }
+    }
     let (_, dir, paths) = selected();
     if !paths.is_empty() { item_menu(h, &dir, &paths, Some(at)); }
     else { bg_menu(h, Some(at)); }
