@@ -72,6 +72,7 @@ mod geometry;
 mod options;
 mod popups;
 mod switcher;
+mod sw_a11y; // UI Automation for the Alt+Tab grid: NVDA reads the selected card while Alt is held
 mod taskbar;
 mod placement;
 mod apps;
@@ -1504,6 +1505,17 @@ fn main() {
                 fly::menu_closer(|_| {});
             } else if p == "month" {
                 fly::toggle_month(barmon::left() + barmon::width() / 2, barmon::top() + sc(40));
+            } else if p == "clip" {
+                hist::preview(null_mut());
+            } else if p == "alttab" {
+                // the Alt+Tab grid on its own: a dev hook for the UIA tree and screen-reader announcements (no bar, no hook)
+                let hi = GetModuleHandleW(null());
+                let swc = wide("topbar_alttab");
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(sw_proc), hInstance: hi, lpszClassName: swc.as_ptr(), ..zeroed() });
+                let sw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, swc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null());
+                SWWND.set(sw);
+                sw_a11y::init(sw);
+                alt_tab(false);
             } else if p == "start" {
                 fly::preview_start(catalog.and_then(|r| r.ok()));
                 if let Ok(q) = std::env::var("OXID_PREVIEW_TYPE") {
@@ -1514,6 +1526,10 @@ fn main() {
             }
             let mut msg: MSG = zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if msg.message == ALT_TAB {
+                    alt_tab(msg.wParam == 1); // --preview alttab: the next card, as the keyboard hook would ask
+                    continue;
+                }
                 if fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -1578,6 +1594,7 @@ fn main() {
         let swc = wide("topbar_alttab");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(sw_proc), hInstance: hi, lpszClassName: swc.as_ptr(), ..zeroed() });
         SWWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, swc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        sw_a11y::init(SWWND.get());
         let pvc = wide("topbar_preview");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumbs::pv_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: pvc.as_ptr(), ..zeroed() });
         thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));

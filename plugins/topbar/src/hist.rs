@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 };
 
 const MAX: usize = 25;
+mod a11y;
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
@@ -225,7 +226,8 @@ fn format(name: &str) -> u32 {
 }
 
 /// Posted to the bar when a copy has been read: `read_done` keeps it.
-/// (WM_APP + 64: 60 = fly a11y, 61..63 = bar keyboard focus walk — never reuse those, or a clipboard read steals focus to Start.)
+/// (WM_APP + 64: 60 = fly a11y, 61..63 = bar keyboard focus walk, 64 = clipboard read, 65 = Alt+Tab grid a11y — never reuse
+/// those, or a clipboard read steals focus to Start.)
 pub const READ: u32 = WM_APP + 64;
 static READING: AtomicBool = AtomicBool::new(false);
 static AGAIN: AtomicBool = AtomicBool::new(false);
@@ -637,6 +639,16 @@ unsafe fn paste_index(idx: usize) {
     }
 }
 
+/// Dev hook (`--preview clip`): seed sample history and open the panel, so its UIA tree can be checked without copying.
+pub(crate) unsafe fn preview(bar: HWND) {
+    HIST.with_borrow_mut(|v| {
+        v.clear();
+        push(v, Content::Text("Second sample entry".into()));
+        push(v, Content::Text("Contoh teks pertama dari clipboard\nbaris kedua".into()));
+    });
+    show(bar, 0);
+}
+
 /// Win+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
@@ -679,6 +691,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     apply_window_style(hw, pw_px, ph_px);
 
     PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false }));
+    a11y::init(hw); // before ShowWindow: AccessKit must be up before the first focus arrives
     ShowWindow(hw, SW_SHOW);
     crate::force_fg(hw);
     InvalidateRect(hw, null(), 0);
@@ -895,6 +908,7 @@ unsafe fn paint(hw: HWND) {
     DeleteObject(bmp);
     DeleteDC(dc);
     EndPaint(hw, &ps);
+    a11y::update(); // the tree follows the selection, pin state and edits made by mouse or keys
 }
 
 unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
@@ -947,6 +961,15 @@ unsafe fn on_key(hw: HWND, vk: u16) {
 }
 
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_GETOBJECT {
+        if let Some(r) = a11y::get_object(wp, lp) {
+            return r;
+        }
+    }
+    if msg == a11y::WM_A11Y {
+        a11y::on_action(hw, wp);
+        return 0;
+    }
     let x = (lp & 0xffff) as i16 as i32;
     let y = ((lp >> 16) & 0xffff) as i16 as i32;
     match msg {
@@ -954,6 +977,14 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_PAINT => {
             paint(hw);
             0
+        }
+        WM_SETFOCUS => {
+            a11y::window_focus(true);
+            DefWindowProcW(hw, msg, wp, lp)
+        }
+        WM_KILLFOCUS => {
+            a11y::window_focus(false);
+            DefWindowProcW(hw, msg, wp, lp)
         }
         WM_ACTIVATE => {
             if (wp & 0xffff) == WA_INACTIVE as usize {
@@ -1076,6 +1107,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_DESTROY => {
+            a11y::detach();
             PANEL.with_borrow_mut(|p| {
                 if p.as_ref().is_some_and(|s| s.hwnd == hw) {
                     *p = None;

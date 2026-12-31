@@ -495,7 +495,28 @@ pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
         let _ = GlobalUnlock(hg);
         let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
         data.SetData(&fmt, &med, true)?; // the data object owns the memory from here
-        OleSetClipboard(&data)
+        when_free(|| OleSetClipboard(&data))
+    }
+}
+
+/// Runs `set` again for up to 0.2 s while another program has the clipboard open (a clipboard history reads every change):
+/// without that a copy was lost (#2816).
+pub fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        match set() {
+            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN && tries < 10 => tries += 1,
+            r => return r,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Hands what this process put on the clipboard over to Windows, so it outlives our windows: the clipboard otherwise only
+/// holds a pointer to the files inside this program (upstream #3019). Does nothing if the clipboard is someone else's.
+pub fn clip_flush() {
+    unsafe {
+        let _ = when_free(|| OleFlushClipboard());
     }
 }
 

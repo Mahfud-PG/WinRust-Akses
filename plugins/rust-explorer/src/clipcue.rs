@@ -35,6 +35,14 @@ pub unsafe fn listen(h: HWND) {
     refresh();
 }
 
+/// The window closes and the program ends. Files it has put on the clipboard stay there, as in Explorer: until now the
+/// clipboard only had a pointer to them in this program, so closing the source folder broke Paste ("Invalid FORMATETC
+/// structure"; upstream #3019).
+pub unsafe fn leave(h: HWND) {
+    windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h);
+    sh::clip_flush(); // nothing happens if what is on the clipboard is someone else's
+}
+
 /// Takes the files on the clipboard and repaints the list when the cue changed.
 pub unsafe fn refresh() {
     let now = if windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(15 /* CF_HDROP */) != 0 { sh::clip_get() } else { None };

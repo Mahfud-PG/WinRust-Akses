@@ -96,6 +96,9 @@ pub(super) unsafe fn alt_tab(back: bool) {
     } else {
         SW.with_borrow_mut(|(v, i)| *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() });
     }
+    // Announce the selected card while Alt is still down: the grid is topmost, so NVDA accepts its focus events.
+    crate::sw_a11y::window_focus(true);
+    crate::sw_a11y::update();
     InvalidateRect(sw, null(), 0);
 }
 
@@ -139,12 +142,16 @@ pub(super) unsafe fn sw_remove_window(w: HWND) {
     } else if empty == Some(false) {
         sw_layout(SWWND.get());
         InvalidateRect(SWWND.get(), null(), 0);
+        if IsWindowVisible(SWWND.get()) != 0 {
+            crate::sw_a11y::update();
+        }
     }
 }
 
 /// Alt released: switch to the selected window (restored if minimized). Esc: just close.
 pub(super) unsafe fn alt_done(cancel: bool) {
     ShowWindow(SWWND.get(), SW_HIDE);
+    crate::sw_a11y::window_focus(false); // the grid is gone; the target window's own focus is announced by the switch
     KillTimer(SWWND.get(), SW_CLIP_TIMER);
     KillTimer(SWWND.get(), SW_OUTSIDE_TIMER);
     SW_HOVER.set(None);
@@ -178,6 +185,15 @@ pub(super) unsafe fn alt_done(cancel: bool) {
 }
 
 pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_GETOBJECT {
+        if let Some(r) = crate::sw_a11y::get_object(wp, lp) {
+            return r;
+        }
+    }
+    if msg == crate::sw_a11y::WM_A11Y {
+        crate::sw_a11y::on_action(hwnd, wp);
+        return 0;
+    }
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
     let at = || SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, x, y));
     let close_at = |k| SW_CARDS.with_borrow(|(r, _)| {
@@ -205,6 +221,9 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             thread_local!(static ON_X: Cell<bool> = const { Cell::new(false) });
             let on_x = hit.is_some_and(close_at);
             if ON_X.replace(on_x) != on_x || hover_changed || selection_changed {
+                if selection_changed {
+                    crate::sw_a11y::update(); // the pointer picked another card
+                }
                 InvalidateRect(hwnd, null(), 0);
             }
         }
