@@ -1,6 +1,7 @@
 //! Shell integration through COM (windows crate): file operations, context menu, drag and drop.
 
 use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
+use winrust_common::t;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
 #[derive(Clone, Copy)]
@@ -227,6 +228,9 @@ pub fn paste_items(h: *mut c_void, to: &PathBuf) -> Outcome {
         match paste_data_object(HWND(h), &data, to) {
             Ok(true) => Outcome::Done,
             Ok(false) => Outcome::Cancelled,
+            // A shell data object that cannot render CF_HDROP (e.g. its source window is gone): plain words, not the raw
+            // COM text "Invalid FORMATETC structure".
+            Err(e) if e.code() == DV_E_FORMATETC => Outcome::Failed(t!("В буфере обмена нет файлов, которые можно вставить", "The clipboard doesn't contain files that can be pasted", ja: "クリップボードに貼り付けられるファイルがありません", pt: "A área de transferência não contém arquivos que possam ser colados", zh: "剪贴板中没有可粘贴的文件", es: "El portapapeles no contiene archivos que se puedan pegar", de: "Die Zwischenablage enthält keine Dateien, die eingefügt werden können", fr: "Le presse-papiers ne contient aucun fichier à coller", tr: "Panoda yapıştırılabilecek dosya yok", tw: "剪貼簿中沒有可貼上的檔案", ko: "클립보드에 붙여넣을 수 있는 파일이 없습니다").to_string()),
             Err(e) => Outcome::Failed(e.message()),
         }
     }

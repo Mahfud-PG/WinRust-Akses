@@ -96,8 +96,9 @@ pub(super) unsafe fn alt_tab(back: bool) {
     } else {
         SW.with_borrow_mut(|(v, i)| *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() });
     }
-    // Announce the selected card while Alt is still down: the grid is topmost, so NVDA accepts its focus events.
-    crate::sw_a11y::window_focus(true);
+    // Announce the selected card while Alt is still down: a live region speaks plain text without NVDA also naming the
+    // grid window ("Switch windows window").
+    crate::sw_a11y::set_visible(true);
     crate::sw_a11y::update();
     InvalidateRect(sw, null(), 0);
 }
@@ -151,7 +152,7 @@ pub(super) unsafe fn sw_remove_window(w: HWND) {
 /// Alt released: switch to the selected window (restored if minimized). Esc: just close.
 pub(super) unsafe fn alt_done(cancel: bool) {
     ShowWindow(SWWND.get(), SW_HIDE);
-    crate::sw_a11y::window_focus(false); // the grid is gone; the target window's own focus is announced by the switch
+    crate::sw_a11y::set_visible(false); // clear the live region: the next opening announces again, even the same card
     KillTimer(SWWND.get(), SW_CLIP_TIMER);
     KillTimer(SWWND.get(), SW_OUTSIDE_TIMER);
     SW_HOVER.set(None);
@@ -161,6 +162,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         r.clear();
     });
     let (v, i) = SW.take();
+    crate::sw_a11y::update(); // publish the cleared live region and the empty card list
     let target = v.get(i).copied().filter(|&w| !cancel && IsWindowVisible(w) != 0);
     if let Some(w) = target {
         if w as isize != FS_WND.get() {
