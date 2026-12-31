@@ -1530,6 +1530,10 @@ fn main() {
                     alt_tab(msg.wParam == 1); // --preview alttab: the next card, as the keyboard hook would ask
                     continue;
                 }
+                if msg.message == ALT_UP {
+                    alt_done(msg.wParam == 1); // --preview alttab: Alt released / Esc, as the keyboard hook would ask
+                    continue;
+                }
                 if fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);

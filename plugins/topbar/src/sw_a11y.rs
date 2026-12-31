@@ -220,7 +220,7 @@ unsafe fn tree() -> TreeUpdate {
     root.set_bounds(accesskit::Rect { x0: 0.0, y0: 0.0, x1: cw as f64, y1: ch as f64 });
     root.set_children(kids);
     nodes.push((NodeId(0), root));
-    let focus = if wins.is_empty() { NodeId(LIST as u64) } else { NodeId((ITEM + sel as u32) as u64) };
+    let focus = if wins.is_empty() { NodeId(STATUS as u64) } else { NodeId((ITEM + sel as u32) as u64) };
     let mut info = TreeInfo::new(NodeId(0));
     info.toolkit_name = Some("WinRust".into());
     info.toolkit_version = Some(env!("CARGO_PKG_VERSION").into());
