@@ -173,6 +173,12 @@ pub(super) fn calc_size_label() -> &'static str { t!("Вычислить раз�
 
 pub(super) fn calc_all_sizes_label() -> &'static str { t!("Вычислить размеры папок", "Calculate folder sizes", ja: "フォルダーのサイズを計算", pt: "Calcular tamanhos das pastas", zh: "计算文件夹大小", es: "Calcular tamaños de carpetas", de: "Ordnergrößen berechnen", fr: "Calculer la taille des dossiers", tr: "Klasör boyutlarını hesapla", tw: "計算資料夾大小", ko: "폴더 크기 계산") }
 
+/// True when the Shell's full menu is asked for directly: Shift (its extended verbs, as before) or Ctrl (the classic
+/// menu right away, without the short menu and its "Show more options").
+fn full_menu() -> bool {
+    unsafe { GetKeyState(0x10) < 0 || GetKeyState(0x11) < 0 } // VK_SHIFT, VK_CONTROL
+}
+
 /// The short menu for the selection: WinRust's own, so it shows at once. `extra` = the items the long menu has on top,
 /// their labels are reused here. Returns `(picked_id, share_entries)` (id 0: none).
 pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
@@ -251,8 +257,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Some(pt)
     });
     // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
-    // (a phone, a running job) or with Shift, which asks for its extended verbs.
-    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 {
+    // (a phone, a running job), with Shift (its extended verbs), or with Ctrl (the classic menu straight away).
+    let picked = if extra.is_empty() || full_menu() {
         sh::show(h, paths, extra, at, true)
     } else {
         let (id, share_entries) = quick_menu(h, paths, extra, at);
@@ -381,8 +387,9 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
     } else if row == ui::HOME_ROW && ui::onedrive_hidden() && ui::onedrive().is_some() {
         Some((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive")))
     } else { None };
-    // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs.
-    let picked = if unsafe { GetKeyState(0x10) } < 0 {
+    // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs,
+    // Ctrl for the classic full menu directly.
+    let picked = if full_menu() {
         shell_nav_menu(h, &path, pinned_row, onedrive, at)
     } else {
         match quick_nav_menu(h, &path, pinned_row, onedrive, at) {
