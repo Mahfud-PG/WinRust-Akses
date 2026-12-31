@@ -175,7 +175,7 @@ pub(super) fn calc_all_sizes_label() -> &'static str { t!("Вычислить р
 
 /// True when the Shell's full menu is asked for directly: Shift (its extended verbs, as before) or Ctrl (the classic
 /// menu right away, without the short menu and its "Show more options").
-fn full_menu() -> bool {
+pub(super) fn full_menu() -> bool {
     unsafe { GetKeyState(0x10) < 0 || GetKeyState(0x11) < 0 } // VK_SHIFT, VK_CONTROL
 }
 

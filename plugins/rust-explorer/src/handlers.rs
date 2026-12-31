@@ -504,6 +504,15 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
 unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
+            if full_menu() {
+                // Ctrl or Shift: the Shell's classic menu for the drive or pinned folder, plus our "Open in new tab"
+                let extra = [(MENU_OPEN_TAB, open_tab_label())];
+                if let Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) = sh::show(h, std::slice::from_ref(&drive), &extra, Some(at), false) {
+                    tab_open(drive);
+                }
+                reload(h);
+                return;
+            }
             let menu = CreatePopupMenu();
             menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);

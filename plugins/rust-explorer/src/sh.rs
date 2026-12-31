@@ -628,6 +628,14 @@ fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Resu
     }
 }
 
+/// The folder's own background context menu (empty space), as the Shell builds it for Explorer.
+fn background_ui(h: HWND, dir: &Path) -> Result<IContextMenu> {
+    unsafe {
+        let folder: IShellFolder = item(&dir.to_path_buf())?.BindToHandler(None, &BHID_SFObject)?;
+        folder.CreateViewObject(h)
+    }
+}
+
 const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
 const CMIC_MASK_NOASYNC: u32 = 0x0000_0100;
 const QUERY_TIMEOUT_MS: u64 = 4_000;
@@ -890,6 +898,16 @@ fn wait_menu_event(done_ev: windows_sys::Win32::Foundation::HANDLE, ready: &std:
 }
 
 pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
+    show_impl(h, paths, None, extra, at, undoable)
+}
+
+/// The folder's own classic Shell menu (right click on empty space), with no selection behind it.
+/// `extra` = our own items to put on top (the Shell's folder menu has no Paste or Refresh: Explorer's view owns those).
+pub fn show_background(h: *mut c_void, dir: &std::path::Path, extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
+    show_impl(h, &[], Some(dir), extra, at, undoable)
+}
+
+fn show_impl(h: *mut c_void, paths: &[PathBuf], background: Option<&std::path::Path>, extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
     use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc};
     use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
     if SHELL_MENU_BUSY.swap(true, Relaxed) { return Ok(MenuChoice::Dismissed); }
@@ -920,12 +938,15 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
         }
 
         let done_ev = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-        if done_ev.is_null() { return show_inline(hwnd, paths, extra, pt, shift, themed, undoable); }
+        if done_ev.is_null() {
+            return if background.is_some() { Err(E_ABORT.into()) } else { show_inline(hwnd, paths, extra, pt, shift, themed, undoable) };
+        }
         let ev = Arc::new(EventHandle(done_ev as usize));
         let ev_w = Arc::clone(&ev);
         let main_raw = h as isize;
         let dpi = (super::ui::sc(96) as u32).max(96);
         let paths_owned = paths.to_vec();
+        let background_owned = background.map(std::path::Path::to_path_buf);
         let extra_owned: Vec<(u32, String)> = extra.iter().map(|&(id, s)| (id, s.to_string())).collect();
         let ready = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -963,7 +984,10 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
             };
 
             let built = (|| -> Result<(IContextMenu, super::menu::Popup, HMENU)> {
-                let cm: IContextMenu = selection_ui(host, &paths_owned, desktop)?;
+                let cm: IContextMenu = match &background_owned {
+                    Some(dir) => background_ui(host, dir)?,
+                    None => selection_ui(host, &paths_owned, desktop)?,
+                };
                 let menu = CreatePopupMenu()?;
                 let popup = super::menu::Popup::new(menu.0);
                 cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
@@ -1034,7 +1058,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
         });
 
         if spawned.is_err() {
-            return show_inline(hwnd, paths, extra, pt, shift, themed, undoable);
+            return if background.is_some() { Err(E_ABORT.into()) } else { show_inline(hwnd, paths, extra, pt, shift, themed, undoable) };
         }
         let finished = wait_menu_event(ev.raw(), &ready, &cancelled, QUERY_TIMEOUT_MS);
         if !finished { return Err(E_ABORT.into()); }

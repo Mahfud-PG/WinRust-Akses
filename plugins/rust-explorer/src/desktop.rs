@@ -216,6 +216,23 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if menu::track(h, menu) == 1 { ui::nav_refresh(); reload(h); }
         return;
     }
+    // Ctrl + right click on empty space: the Shell's classic folder menu (New, Paste, Sort by, Open in Terminal, ...)
+    // straight away, like Ctrl on a file row. The desktop keeps its own menu (WinRust's icon arrangement switches).
+    if crate::menus::full_menu() && !desk() && !in_zip() && !ui::searching() && cur_dir().is_dir() {
+        let at = at.or_else(|| { let mut pt = POINT::default(); GetCursorPos(&mut pt); Some(pt) });
+        let dir = cur_dir();
+        let mut extra: Vec<(u32, &str)> = Vec::new();
+        if sh::can_paste() {
+            extra.push((crate::MENU_BG_PASTE, t!("Вставить", "Paste", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上")));
+        }
+        extra.push((crate::MENU_BG_REFRESH, t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理")));
+        match sh::show_background(h, &dir, &extra, at, true) {
+            Ok(sh::MenuChoice::Paste) | Ok(sh::MenuChoice::Custom(crate::MENU_BG_PASTE)) => paste(h, &dir),
+            _ => {}
+        }
+        reload(h);
+        return;
+    }
     let m = CreatePopupMenu();
     let mut layouts_menu = layouts::Menu::default();
     // One row per family: two kinds of "new", five ways to open a terminal here, six switches of how the desktop looks.
