@@ -195,7 +195,9 @@ pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
 pub(super) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC") }
 
 pub(super) fn address_text(path: &Path) -> String {
-    if this_pc(path) { pc_label().into() } else { path.to_string_lossy().into_owned() }
+    if this_pc(path) { pc_label().into() }
+    else if sh::is_portable(path) { path.to_string_lossy().trim_start_matches('\\').to_string() } // the window title and address bar drop the internal leading backslash
+    else { path.to_string_lossy().into_owned() }
 }
 
 pub(super) fn window_target() -> (PathBuf, Option<String>) {
@@ -203,6 +205,7 @@ pub(super) fn window_target() -> (PathBuf, Option<String>) {
 }
 
 pub(super) fn up_target(path: &Path) -> Option<PathBuf> {
+    if sh::is_portable(path) { return Some(THIS_PC.into()); } // a phone or the Portable devices list: up to This PC
     if unc_server(path).is_some() { return Some(THIS_PC.into()); } // \\server: up to This PC
     if let Some(server) = unc_root_server(path) { return Some(PathBuf::from(format!(r"\\{server}"))); } // \\server\share: up to the server's shares
     path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)

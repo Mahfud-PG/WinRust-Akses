@@ -99,7 +99,7 @@ fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_igno
 /// and the folder menu can switch grouping on everywhere (or off in Downloads).
 pub(super) fn group_on(dir: &Path) -> bool {
     if cfg!(test) || desk() || this_pc(dir) || ui::searching() { return false; }
-    if sh::is_portable(&dir.to_path_buf()) { return false; }
+    if sh::is_portable(dir) { return false; }
     if is_downloads(dir) { !group_off_marker().exists() } else { group_marker().exists() }
 }
 

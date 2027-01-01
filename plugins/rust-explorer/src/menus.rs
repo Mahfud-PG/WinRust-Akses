@@ -56,7 +56,7 @@ pub(super) fn open_cmd(dir: &Path) {
 }
 
 /// A folder on disk a console can start in: not the Recycle Bin, a phone or the inside of an archive.
-pub(super) fn console_dir(dir: &Path) -> bool { dir.is_absolute() && dir.is_dir() && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf()) }
+pub(super) fn console_dir(dir: &Path) -> bool { dir.is_absolute() && dir.is_dir() && zipx::split_zip(dir).is_none() && !sh::is_portable(dir) }
 
 /// cmd's arguments to start in `dir`. Inside quotes only `%` still means something to cmd (file names cannot hold `"`):
 /// each one goes outside the quotes as `^%`, so a folder named `%x%` is not expanded; /V:OFF keeps `!` plain.
@@ -249,7 +249,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
-    let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
+    let extra = if jobs::busy() || paths.iter().any(|p| sh::is_portable(p)) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
         let mut pt: POINT = std::mem::zeroed();

@@ -56,7 +56,7 @@ pub(super) fn new_text_name() -> &'static str { t!("Новый текстовы�
 
 /// True when the current view can get new items: a real folder (not This PC, an archive, a phone or the Recycle Bin) and not search results.
 pub(super) fn can_create(dir: &Path) -> bool {
-    !ui::searching() && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf())
+    !ui::searching() && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(dir)
 }
 
 /// The name a new item gets on try `n`: "New folder", "New folder (2)", ...; a file keeps its extension.

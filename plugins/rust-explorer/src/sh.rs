@@ -119,16 +119,26 @@ pub fn init() { unsafe { let _ = OleInitialize(None); } }
 
 // ---------- phones, cameras and other portable (MTP) devices ----------
 // They are not drives: Windows shows them under This PC through the shell. Their folders get readable paths here
-// ("Portable devices\Nothing Phone\Internal storage\DCIM"), mapped to the shell's own items. Their parsing names do not survive
+// ("\Portable devices\Nothing Phone\Internal storage\DCIM"), mapped to the shell's own items. Their parsing names do not survive
 // SHCreateItemFromParsingName on some phones: the storage folder then never opened (#319).
+// The leading backslash keeps the path rooted: rows of This PC are joined with the window's own folder
+// ("shell:MyComputerFolder".join(name)), and a rooted name replaces that folder instead of nesting under it.
 
-pub const PORTABLE: &str = "Portable devices";
+pub const PORTABLE: &str = r"\Portable devices";
+
+/// One device listed in This PC: its shell name, the shell's type text ("Mobile Phone") and its small icon index.
+#[derive(Clone)]
+pub struct PortableEntry {
+    pub name: String,
+    pub kind: String,
+    pub icon: i32,
+}
 
 thread_local! {
     static ITEMS: RefCell<std::collections::HashMap<PathBuf, IShellItem>> = RefCell::new(std::collections::HashMap::new());
 }
 
-pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
+pub fn is_portable(p: &Path) -> bool { p.starts_with(PORTABLE) }
 
 unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
     unsafe {
@@ -154,9 +164,14 @@ unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
 
 /// The devices under This PC that are not drives (no file-system path): phones, cameras, media players.
 pub fn portable_devices() -> Vec<String> {
+    portable_entries().into_iter().map(|e| e.name).collect()
+}
+
+/// Like `portable_devices`, with the shell's type text (e.g. "Mobile Phone") and the small icon index.
+pub fn portable_entries() -> Vec<PortableEntry> {
     unsafe {
         let Ok(pc) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_ComputerFolder, KF_FLAG_DEFAULT, None) else { return vec![] };
-        children(&pc).unwrap_or_default().iter().filter_map(|it| {
+        let mut out: Vec<PortableEntry> = children(&pc).unwrap_or_default().iter().filter_map(|it| {
             use windows::Win32::System::SystemServices::{SFGAO_FILESYSANCESTOR, SFGAO_FILESYSTEM, SFGAO_FOLDER};
             let a = it.GetAttributes(SFGAO_FOLDER | SFGAO_FILESYSTEM | SFGAO_FILESYSANCESTOR).ok()?.0;
             // drives and known folders carry a file-system path or contain one; a device has neither
@@ -165,8 +180,28 @@ pub fn portable_devices() -> Vec<String> {
             if !parse.contains(r"\\?\") { return None; } // device paths (\\?\usb#..., \\?\swd#wpdbusenum#...), not shell folders like Network
             let shown = name_of(it, SIGDN_NORMALDISPLAY)?;
             ITEMS.with_borrow_mut(|m| m.insert(PathBuf::from(PORTABLE).join(&shown), it.clone()));
-            Some(shown)
-        }).collect()
+            let (kind, icon) = item_face(it);
+            Some(PortableEntry { name: shown, kind, icon })
+        }).collect();
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+}
+
+/// The shell's type text and small system-image-list icon of an item; ("", -1) when the shell has none.
+unsafe fn item_face(it: &IShellItem) -> (String, i32) {
+    unsafe {
+        let Ok(pidl) = SHGetIDListFromObject(it) else { return (String::new(), -1) };
+        let mut fi: SHFILEINFOW = std::mem::zeroed();
+        let ok = SHGetFileInfoW(
+            PCWSTR(pidl as *const u16), windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut fi), size_of::<SHFILEINFOW>() as u32,
+            SHGFI_PIDL | SHGFI_TYPENAME | SHGFI_SYSICONINDEX | SHGFI_SMALLICON,
+        );
+        CoTaskMemFree(Some(pidl as *const c_void));
+        if ok == 0 { return (String::new(), -1); }
+        let kind = String::from_utf16_lossy(&fi.szTypeName).trim_end_matches('\0').to_string();
+        (kind, fi.iIcon)
     }
 }
 
@@ -924,7 +959,7 @@ fn show_impl(h: *mut c_void, paths: &[PathBuf], background: Option<&std::path::P
         let shift = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0; // VK_SHIFT
         let desktop = super::desk();
         let themed = desktop && super::desktop_menu_theme().exists();
-        if paths.iter().any(is_portable) {
+        if paths.iter().any(|p| is_portable(p)) {
             return show_inline(hwnd, paths, extra, pt, shift, themed, undoable);
         }
 

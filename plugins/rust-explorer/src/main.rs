@@ -240,6 +240,13 @@ fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
     }
     assert_eq!(up_target(Path::new(r"C:\")), Some(THIS_PC.into()));
     assert_eq!(up_target(Path::new(THIS_PC)), None);
+    // a phone row in This PC: joining it with This PC's own address keeps the rooted device path,
+    // so opening, selection and Up all see the same portable path
+    let phone = PathBuf::from(THIS_PC).join(ui::portable_path("A25 milik Kurnia"));
+    assert_eq!(phone, PathBuf::from(r"\Portable devices\A25 milik Kurnia"));
+    assert!(sh::is_portable(&phone));
+    assert_eq!(up_target(&phone), Some(THIS_PC.into()));
+    assert_eq!(up_target(Path::new(sh::PORTABLE)), Some(THIS_PC.into()));
 }
 
 thread_local!(static SEEN_CHANGE: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) });

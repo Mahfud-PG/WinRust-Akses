@@ -310,9 +310,9 @@ fn snapshot() -> Info {
     if drive_view {
         if sel.len() == 1 {
             let root = &sel[0].0;
-            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), "", None));
+            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), String::new(), None));
             let mut fields = vec![];
-            if !kind.is_empty() { fields.push(Field { cap: type_label(), val: kind.to_string() }); }
+            if !kind.is_empty() { fields.push(Field { cap: type_label(), val: kind }); }
             if let Some((_, total)) = cap { fields.push(Field { cap: size_label(), val: size_text(total) }); }
             fields.push(Field { cap: location_label(), val: pc_label().to_string() });
             return Info { path: PathBuf::from(root), name: title, fields, icon: if sel[0].4 >= 0 { sel[0].4 } else { info_icon(&PathBuf::from(root), true) }, can_props: true, pic: false };

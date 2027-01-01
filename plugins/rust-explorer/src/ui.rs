@@ -3293,6 +3293,12 @@ struct PcFolder {
 
 thread_local! { static PCFOLDERS: RefCell<Vec<PcFolder>> = const { RefCell::new(Vec::new()) }; }
 
+// Phones, cameras and other portable (MTP) devices shown in This PC next to the drives.
+thread_local! { static PORTABLES: RefCell<Vec<crate::sh::PortableEntry>> = const { RefCell::new(Vec::new()) }; }
+
+/// The row name of a portable device in This PC: rooted, so joining it with This PC keeps it as it is.
+pub fn portable_path(name: &str) -> String { format!("{}\\{}", crate::sh::PORTABLE, name) }
+
 /// The folders pinned in Quick access that still exist, in their pinned order.
 fn pc_folders() -> Vec<PcFolder> {
     let known = pins::known_folders();
@@ -3313,12 +3319,21 @@ pub fn drive_rows() -> Vec<Row> {
     DRIVES.with_borrow(|drives| rows.extend(drives.iter().map(|d| {
         Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     })));
+    // Phones, cameras and media players have no drive letter: Windows lists them in This PC after the drives.
+    let portable = crate::sh::portable_entries();
+    rows.extend(portable.iter().map(|p| Row {
+        name: portable_path(&p.name), dir: true, size: 0, time: 0, icon: p.icon, thumb: -1, hdr: false, grp: -1
+    }));
+    PORTABLES.with_borrow_mut(|v| *v = portable);
     rows
 }
 
-/// Title, kind and (free, total) bytes of the drive with root `root`, from the last drive_inventory.
-pub(super) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u64, u64)>)> {
-    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
+/// Title, kind and (free, total) bytes of the row with root `root` in This PC, from the last inventory.
+pub(super) fn drive_info(root: &str) -> Option<(String, String, Option<(u64, u64)>)> {
+    if let Some(d) = DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind.to_string(), d.cap))) {
+        return Some(d);
+    }
+    PORTABLES.with_borrow(|v| v.iter().find(|p| portable_path(&p.name) == root).map(|p| (p.name.clone(), p.kind.clone(), None)))
 }
 
 pub fn drive_text(root: &str, column: i32) -> String {
@@ -3330,6 +3345,15 @@ pub fn drive_text(root: &str, column: i32) -> String {
     }));
     if drive.is_some() {
         return drive.unwrap_or_default();
+    }
+    // a phone or other portable device listed after the drives
+    let portable = PORTABLES.with_borrow(|v| v.iter().find(|p| portable_path(&p.name) == root).map(|p| match column {
+        0 => p.name.clone(),
+        2 => p.kind.clone(),
+        _ => String::new(),
+    }));
+    if portable.is_some() {
+        return portable.unwrap_or_default();
     }
     // the Quick access folders above the drives
     PCFOLDERS.with_borrow(|folders| folders.iter().find(|f| f.path == root).map_or_else(String::new, |f| match column {
@@ -3364,7 +3388,7 @@ pub fn nav_init(h: HWND) {
         v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None });
     }
     if !crate::sh::portable_devices().is_empty() {
-        v.push(NavItem { title: crate::sh::PORTABLE.into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None }); // cell phone glyph
+        v.push(NavItem { title: t!("Портативные устройства", "Portable devices", ja: "ポータブル デバイス", pt: "Dispositivos portáteis", zh: "便携设备", es: "Dispositivos portátiles", de: "Tragbare Geräte", fr: "Périphériques portables", tr: "Taşınabilir cihazlar", tw: "可攜式裝置", ko: "휴대용 장치").into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None }); // cell phone glyph
     }
     NAV.with_borrow_mut(|n| *n = v);
     PIN_COUNT.set(pin_count);
@@ -4191,5 +4215,27 @@ mod link_ext_tests {
         assert_eq!(empty_below_top(28, Some(10), 400), Some(28));
         assert_eq!(empty_below_top(28, Some(400), 400), None);
         assert_eq!(empty_below_top(28, Some(460), 400), None);
+    }
+}
+
+#[cfg(test)]
+mod portable_row_tests {
+    use super::{drive_info, drive_text, portable_path};
+
+    #[test]
+    fn a_portable_device_row_shows_its_name_and_shell_type() {
+        let name = "A25 milik Kurnia";
+        super::PORTABLES.with_borrow_mut(|v| v.push(crate::sh::PortableEntry {
+            name: name.into(), kind: "Mobile Phone".into(), icon: 7,
+        }));
+        let root = portable_path(name);
+        assert_eq!(root, r"\Portable devices\A25 milik Kurnia");
+        assert_eq!(drive_text(&root, 0), name);
+        assert_eq!(drive_text(&root, 1), "");
+        assert_eq!(drive_text(&root, 2), "Mobile Phone");
+        let (title, kind, cap) = drive_info(&root).unwrap();
+        assert_eq!((title.as_str(), kind.as_str(), cap), (name, "Mobile Phone", None));
+        assert!(drive_info(r"C:\").is_none());
+        super::PORTABLES.with_borrow_mut(|v| v.clear());
     }
 }
