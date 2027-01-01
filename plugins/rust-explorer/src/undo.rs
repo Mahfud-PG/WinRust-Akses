@@ -232,7 +232,17 @@ fn recycle_paths(h: HWND, paths: &[PathBuf]) -> (bool, Option<HistoryEvent>) {
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the
 /// shell through the operation's progress sink; WM_JOB records the undo and reloads.
 pub(super) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
-    let _ = jobs::recycle_delete(h as isize, paths.to_vec());
+    // A phone or camera has no Recycle Bin: asking the shell to recycle a device item fails with
+    // "The parameter is incorrect". Windows deletes those for good and asks its own "delete permanently?"
+    // question, so the portable paths go through the shell's plain delete while the local ones still go to the bin.
+    let (portable, local): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|p| sh::is_portable(p));
+    if !local.is_empty() {
+        let _ = jobs::recycle_delete(h as isize, local);
+    }
+    if !portable.is_empty() {
+        let _ = sh::fileop(h, sh::Op::Erase, &portable, &PathBuf::new());
+        reload(h);
+    }
 }
 
 /// The last window closed while files are still being deleted: the process stays until they are done.
